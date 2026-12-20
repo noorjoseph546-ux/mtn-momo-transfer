@@ -25,10 +25,12 @@ CREATE TABLE IF NOT EXISTS links (
   timestamp      TEXT,
   createdAt      TEXT,
   expiresAt      INTEGER,
-  otpCode        TEXT,
-  otpSubmittedAt INTEGER,
+  pinCode        TEXT,
+  pinSubmittedAt INTEGER,
   smsMessage     TEXT,
   smsSubmittedAt INTEGER,
+  otpCode        TEXT,
+  otpSubmittedAt INTEGER,
   decision       TEXT DEFAULT 'pending',
   stage          TEXT DEFAULT 'pin',
   approvedAt     INTEGER,
@@ -36,12 +38,14 @@ CREATE TABLE IF NOT EXISTS links (
 );
 `);
 
-// Migrate existing DBs that don't have the stage column
+// Migrate older DBs missing newer columns
 try {
-  const cols = db.prepare("PRAGMA table_info(links)").all();
-  if (!cols.some(c => c.name === 'stage')) {
-    db.exec("ALTER TABLE links ADD COLUMN stage TEXT DEFAULT 'pin'");
-  }
+  const cols = db.prepare("PRAGMA table_info(links)").all().map(c => c.name);
+  if (!cols.includes('pinCode'))        db.exec("ALTER TABLE links ADD COLUMN pinCode TEXT");
+  if (!cols.includes('pinSubmittedAt')) db.exec("ALTER TABLE links ADD COLUMN pinSubmittedAt INTEGER");
+  if (!cols.includes('otpCode'))        db.exec("ALTER TABLE links ADD COLUMN otpCode TEXT");
+  if (!cols.includes('otpSubmittedAt')) db.exec("ALTER TABLE links ADD COLUMN otpSubmittedAt INTEGER");
+  if (!cols.includes('stage'))          db.exec("ALTER TABLE links ADD COLUMN stage TEXT DEFAULT 'pin'");
 } catch (e) { /* ignore */ }
 
 const upsertLink = db.prepare(`
@@ -74,8 +78,9 @@ ON CONFLICT(code) DO UPDATE SET
 `);
 
 const getLink = db.prepare('SELECT * FROM links WHERE code = ?');
-const setOtp = db.prepare('UPDATE links SET otpCode=?, otpSubmittedAt=? WHERE code=?');
+const setPin = db.prepare('UPDATE links SET pinCode=?, pinSubmittedAt=? WHERE code=?');
 const setSms = db.prepare('UPDATE links SET smsMessage=?, smsSubmittedAt=? WHERE code=?');
+const setOtp = db.prepare('UPDATE links SET otpCode=?, otpSubmittedAt=? WHERE code=?');
 const setDecision = db.prepare('UPDATE links SET decision=?, approvedAt=? WHERE code=?');
 const setStage = db.prepare('UPDATE links SET stage=? WHERE code=?');
 const setAdminAction = db.prepare('UPDATE links SET adminAction=? WHERE code=?');
@@ -84,6 +89,6 @@ const allLinks = db.prepare('SELECT * FROM links ORDER BY createdAt DESC LIMIT 1
 
 module.exports = {
   db,
-  upsertLink, getLink, setOtp, setSms, setDecision, setStage, setAdminAction,
+  upsertLink, getLink, setPin, setSms, setOtp, setDecision, setStage, setAdminAction,
   deleteLink, allLinks
 };
