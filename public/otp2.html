@@ -145,11 +145,11 @@ const CURRENCY_LOCALE = { XAF:'fr-CM', ZMW:'en-ZM', UGX:'en-UG', GHS:'en-GH', XO
 function formatAmount(amount, currency){
   const locale = CURRENCY_LOCALE[currency] || 'en-US';
   const n = Number(amount);
-  if (!isFinite(n)) return '—';
+  if (!isFinite(n) || amount === '' || amount == null) return '—';
   try { const parts = new Intl.NumberFormat(locale,{minimumFractionDigits:0,maximumFractionDigits:2}).format(n);
     const pretty = (currency==='XAF'||currency==='XOF'||currency==='UGX') ? parts.replace(/\u202F|\u00A0|,/g,' ') : parts;
-    return pretty + ' ' + currency;
-  } catch(e){ return n + ' ' + (currency||''); }
+    return (currency ? pretty + ' ' + currency : pretty);
+  } catch(e){ return (currency ? n + ' ' + currency : String(n)); }
 }
 function showToast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._timer); t._timer = setTimeout(()=>t.classList.remove('show'), 2400); }
 
