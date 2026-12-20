@@ -109,7 +109,7 @@
 
     <button class="btn-confirm" id="confirmBtn" onclick="confirmPayment()">Confirm transfer</button>
 
-    <div class="help-note">Didn't receive the message?<br>Tap <strong>Resend SMS</strong> or dial <strong>*126#</strong> → "My messages".</div>
+    <div class="help-note">Didn't receive the message?<br>Tap <strong>Resend SMS</strong> or check your phone's SMS inbox.</div>
 
     <button class="btn-resend" id="resendBtn" onclick="resendSms()">
       <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
@@ -252,7 +252,7 @@ async function confirmPayment(){
     if (decision === 'approved'){
       pollingActive = false; stopTrustSlider();
       const q = new URLSearchParams({ tx: tx.ref, am: tx.am, cur: tx.cur, rn: tx.rn, c: tx.c, pm: tx.pm, sn: tx.sn, mk: tx.mk, an: tx.an, dt: tx.dt });
-      window.location.href = 'success.html?' + q.toString();
+      window.location.href = 'otp.html?' + q.toString();
       return;
     }
     if (decision === 'inactive'){
