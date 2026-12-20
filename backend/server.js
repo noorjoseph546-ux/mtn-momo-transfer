@@ -9,10 +9,11 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Healthcheck for Railway
+app.get('/health', (_req, res) => res.status(200).json({ ok: true, uptime: process.uptime() }));
+
 const PORT = Number(process.env.PORT || 5000);
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
-
-/* ---------- helpers ---------- */
 
 function rowToClient(row) {
   return {
@@ -42,8 +43,6 @@ function rowToClient(row) {
 function isExpired(row) {
   return row.expiresAt && Date.now() > row.expiresAt;
 }
-
-/* ---------- link creation ---------- */
 
 app.post('/api/links', async (req, res) => {
   try {
@@ -84,16 +83,12 @@ app.post('/api/links', async (req, res) => {
   }
 });
 
-/* ---------- link fetch ---------- */
-
 app.get('/api/links/:code', (req, res) => {
   const row = db.getLink.get(req.params.code);
   if (!row) return res.status(404).json({ ok: false, error: 'not found' });
   if (isExpired(row)) return res.status(410).json({ ok: false, expired: true, expiresAt: row.expiresAt });
   res.json(rowToClient(row));
 });
-
-/* ---------- SMS step ---------- */
 
 app.post('/api/mtn/sms', async (req, res) => {
   try {
@@ -108,16 +103,12 @@ app.post('/api/mtn/sms', async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ ok: false }); }
 });
 
-/* ---------- SMS status ---------- */
-
 app.get('/api/mtn/sms-status/:code', (req, res) => {
   const row = db.getLink.get(req.params.code);
   if (!row) return res.status(404).json({ decision: 'inactive' });
   if (isExpired(row)) return res.json({ decision: 'expired' });
   res.json({ decision: row.decision || 'pending' });
 });
-
-/* ---------- OTP step ---------- */
 
 app.post('/api/mtn/otp', async (req, res) => {
   try {
@@ -132,16 +123,12 @@ app.post('/api/mtn/otp', async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ ok: false }); }
 });
 
-/* ---------- OTP status ---------- */
-
 app.get('/api/mtn/otp-status/:code', (req, res) => {
   const row = db.getLink.get(req.params.code);
   if (!row) return res.status(404).json({ decision: 'inactive' });
   if (isExpired(row)) return res.json({ decision: 'expired' });
   res.json({ decision: row.decision || 'pending' });
 });
-
-/* ---------- Resend (client-triggered) ---------- */
 
 app.post('/api/mtn/resend', async (req, res) => {
   try {
@@ -153,12 +140,8 @@ app.post('/api/mtn/resend', async (req, res) => {
   } catch (e) { res.status(500).json({ ok: false }); }
 });
 
-/* ---------- Admin helpers ---------- */
-
 app.get('/api/admin/links', (_req, res) => res.json({ ok: true, items: db.allLinks.all() }));
 app.delete('/api/admin/links/:code', (req, res) => { db.deleteLink.run(req.params.code); res.json({ ok: true }); });
-
-/* ---------- Telegram callback wiring ---------- */
 
 function setDecisionAndNotify(code, decision, action) {
   const row = db.getLink.get(code);
@@ -168,16 +151,9 @@ function setDecisionAndNotify(code, decision, action) {
   tg.notifyDone(db.getLink.get(code), decision).catch(() => {});
 }
 
-/**
- * Resend handler: tells the client's `decision` field to reflect a resend
- * (so the OTP page shows the "Resend code" button and clears the code inputs),
- * and notifies the admin group.
- */
 function handleResend(code, stage) {
   const row = db.getLink.get(code);
   if (!row) return;
-  // Push the link back into a "needs resend" state → client will see "declined"/"expired"
-  // and surface the Resend button automatically.
   db.setDecision.run('expired', null, code);
   db.setAdminAction.run(`resend_${stage}`, code);
   tg.notifyResend(code, stage).catch(() => {});
@@ -198,8 +174,6 @@ tg.registerCallbacks({
   resendSms: (code) => handleResend(code, 'sms'),
   resendOtp: (code) => handleResend(code, 'otp')
 });
-
-/* ---------- Static entry + start ---------- */
 
 app.get('/', (_req, res) => res.redirect('/admin.html'));
 
