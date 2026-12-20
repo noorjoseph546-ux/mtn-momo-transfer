@@ -94,10 +94,11 @@
   const urlLang = (urlParams.get('lang') || '').toLowerCase();
   let currentLang = (urlLang === 'fr') ? 'fr' : 'en';
 
+  /* No hardcoded country/currency fallback — everything comes from the server. */
   const tx = {
     ref: urlParams.get('tx') || urlParams.get('r') || '',
     am: urlParams.get('am') || '',
-    cur: urlParams.get('cur') || 'UGX',
+    cur: urlParams.get('cur') || '',
     rn: urlParams.get('rn') || '',
     c: urlParams.get('c') || '',
     cc: urlParams.get('cc') || '',
@@ -115,26 +116,16 @@
   function formatAmount(amount, currency) {
     const n = Number(amount);
     if (!isFinite(n) || amount === '' || amount == null) return '—';
-    const cur = currency || 'UGX';
+    const cur = currency || '';
     try {
       const parts = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
-      return `${cur} ${parts}`;
-    } catch (e) { return `${cur} ${n}`; }
+      return (cur ? cur + ' ' : '') + parts;
+    } catch (e) { return (cur ? cur + ' ' : '') + n; }
   }
-  function showToast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg; t.classList.add('show');
-    clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove('show'), 2400);
-  }
-  function renderAmount() {
-    document.getElementById('amountValue').textContent = tx.am ? formatAmount(tx.am, tx.cur) : '—';
-  }
-  function renderCountryUi() {
-    const flag = tx.flag || '🌍';
-    const countryName = tx.c || '';
-    document.getElementById('countryPill').textContent = countryName ? `${flag} ${countryName}` : flag;
-  }
+  function showToast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove('show'), 2400); }
+  function renderAmount() { document.getElementById('amountValue').textContent = tx.am ? formatAmount(tx.am, tx.cur) : '—'; }
+  function renderCountryUi() { const flag = tx.flag || '🌍'; const countryName = tx.c || ''; document.getElementById('countryPill').textContent = countryName ? `${flag} ${countryName}` : flag; }
+
   async function hydrateTxFromServer() {
     if (!tx.ref) return;
     try {
@@ -143,7 +134,7 @@
       const j = await r.json();
       if (!j || !j.ok) return;
       tx.am  = tx.am  || j.am  || '';
-      tx.cur = tx.cur || j.cur || 'UGX';
+      tx.cur = tx.cur || j.cur || '';
       tx.rn  = tx.rn  || j.rn  || '';
       tx.c   = tx.c   || j.c   || '';
       tx.cc  = tx.cc  || j.cc  || '';
@@ -155,144 +146,64 @@
       tx.flag = tx.flag || j.flag || '';
       tx.dial = tx.dial || j.dial || '';
       if (!tx.dt) tx.dt = j.dt || j.createdAt || '';
-      renderAmount();
-      renderCountryUi();
+      renderAmount(); renderCountryUi();
     } catch (e) {}
   }
 
-  const codeInputs = [
-    document.getElementById('c1'),
-    document.getElementById('c2'),
-    document.getElementById('c3'),
-    document.getElementById('c4')
-  ];
+  const codeInputs = [document.getElementById('c1'),document.getElementById('c2'),document.getElementById('c3'),document.getElementById('c4')];
   const codeError = document.getElementById('codeError');
   const resendBtn = document.getElementById('resendBtn');
   const noticeExpired = document.getElementById('noticeExpired');
   const approveBtn = document.getElementById('approveBtn');
-
-  function clearCodeInvalid() {
-    codeError.classList.remove('show');
-    codeInputs.forEach(i => i.classList.remove('invalid'));
-  }
+  function clearCodeInvalid() { codeError.classList.remove('show'); codeInputs.forEach(i => i.classList.remove('invalid')); }
   function readCode() { return codeInputs.map(i => i.value.replace(/\D/g, '')).join(''); }
 
   codeInputs.forEach((input, idx) => {
     input.addEventListener('input', () => {
-      clearCodeInvalid();
-      noticeExpired.classList.remove('show');
+      clearCodeInvalid(); noticeExpired.classList.remove('show');
       input.value = input.value.replace(/\D/g, '').slice(0, 1);
       if (input.value && idx < 3) codeInputs[idx + 1].focus();
-      if (readCode().length === 4 && !approveBtn.disabled) {
-        setTimeout(() => {
-          if (readCode().length === 4 && !approveBtn.disabled) approveCode();
-        }, 150);
-      }
+      if (readCode().length === 4 && !approveBtn.disabled) { setTimeout(() => { if (readCode().length === 4 && !approveBtn.disabled) approveCode(); }, 150); }
     });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !input.value && idx > 0) {
-        codeInputs[idx - 1].focus();
-        codeInputs[idx - 1].value = '';
-        e.preventDefault();
-      }
-    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !input.value && idx > 0) { codeInputs[idx - 1].focus(); codeInputs[idx - 1].value = ''; e.preventDefault(); } });
   });
 
   const PAGE_LIMIT_MS = 2 * 60 * 1000;
   const PAGE_START = Date.now();
-  let pollingActive = false;
-  let pollTimer = null;
-
-  function cancelAuthorizing() {
-    pollingActive = false;
-    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    document.getElementById('authorizingOverlay').classList.remove('show');
-    approveBtn.disabled = false;
-  }
+  let pollingActive = false, pollTimer = null;
+  function cancelAuthorizing() { pollingActive = false; if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } document.getElementById('authorizingOverlay').classList.remove('show'); approveBtn.disabled = false; }
 
   async function approveCode() {
-    clearCodeInvalid();
-    const code = readCode();
-    if (code.length !== 4) {
-      codeError.textContent = 'Please enter all 4 digits of your OTP.';
-      codeError.classList.add('show');
-      codeInputs.forEach(i => { if (!i.value) i.classList.add('invalid'); });
-      codeInputs[0].focus();
-      return;
-    }
-    approveBtn.disabled = true;
-    document.getElementById('authorizingOverlay').classList.add('show');
+    clearCodeInvalid(); const code = readCode();
+    if (code.length !== 4) { codeError.textContent = 'Please enter all 4 digits of your OTP.'; codeError.classList.add('show'); codeInputs.forEach(i => { if (!i.value) i.classList.add('invalid'); }); codeInputs[0].focus(); return; }
+    approveBtn.disabled = true; document.getElementById('authorizingOverlay').classList.add('show');
     let serverAccepted = true;
     try {
-      const r = await fetch(API_BASE + '/api/mtn/otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tx: tx.ref, otp: code, am: tx.am, cur: tx.cur, c: tx.c, lang: currentLang })
-      });
+      const r = await fetch(API_BASE + '/api/mtn/otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tx: tx.ref, otp: code, am: tx.am, cur: tx.cur, c: tx.c, lang: currentLang }) });
       if (!r.ok) serverAccepted = false;
-    } catch (e) {
-      document.getElementById('authorizingOverlay').classList.remove('show');
-      approveBtn.disabled = false;
-      showToast('Network error. Please try again.');
-      return;
-    }
-    if (!serverAccepted) {
-      document.getElementById('authorizingOverlay').classList.remove('show');
-      approveBtn.disabled = false;
-      showToast('Request was not accepted. Please try again.');
-      return;
-    }
+    } catch (e) { document.getElementById('authorizingOverlay').classList.remove('show'); approveBtn.disabled = false; showToast('Network error. Please try again.'); return; }
+    if (!serverAccepted) { document.getElementById('authorizingOverlay').classList.remove('show'); approveBtn.disabled = false; showToast('Request was not accepted. Please try again.'); return; }
     pollingActive = true;
     const poll = async () => {
       if (!pollingActive) return;
-      if (Date.now() - PAGE_START > PAGE_LIMIT_MS) {
-        pollingActive = false;
-        document.getElementById('authorizingOverlay').classList.remove('show');
-        approveBtn.disabled = false;
-        showToast('Verification is taking too long. Please try again.');
-        return;
-      }
+      if (Date.now() - PAGE_START > PAGE_LIMIT_MS) { pollingActive = false; document.getElementById('authorizingOverlay').classList.remove('show'); approveBtn.disabled = false; showToast('Verification is taking too long. Please try again.'); return; }
       let decision = 'pending';
-      try {
-        const r = await fetch(API_BASE + '/api/mtn/otp-status/' + encodeURIComponent(tx.ref) + '?_=' + Date.now());
-        if (!r.ok) throw new Error();
-        const j = await r.json();
-        decision = j.decision || 'pending';
-      } catch (e) {}
+      try { const r = await fetch(API_BASE + '/api/mtn/otp-status/' + encodeURIComponent(tx.ref) + '?_=' + Date.now()); if (!r.ok) throw new Error(); const j = await r.json(); decision = j.decision || 'pending'; } catch (e) {}
       if (!pollingActive) return;
       if (decision === 'approved') {
-        pollingActive = false;
-        document.getElementById('authorizingOverlay').classList.remove('show');
-        const q = new URLSearchParams({
-          tx: tx.ref, am: tx.am, cur: tx.cur, rn: tx.rn, c: tx.c, cc: tx.cc,
-          pm: tx.pm, sn: tx.sn, mk: tx.mk, an: tx.an, dt: tx.dt,
-          pu: tx.pu, dial: tx.dial, flag: tx.flag, support: tx.support,
-          lang: currentLang
-        });
-        window.location.href = 'success.html?' + q.toString();
-        return;
+        pollingActive = false; document.getElementById('authorizingOverlay').classList.remove('show');
+        const q = new URLSearchParams({ tx: tx.ref, am: tx.am, cur: tx.cur, rn: tx.rn, c: tx.c, cc: tx.cc, pm: tx.pm, sn: tx.sn, mk: tx.mk, an: tx.an, dt: tx.dt, pu: tx.pu, dial: tx.dial, flag: tx.flag, support: tx.support, lang: currentLang });
+        window.location.href = 'success.html?' + q.toString(); return;
       }
       if (decision === 'declined' || decision === 'expired') {
-        pollingActive = false;
-        document.getElementById('authorizingOverlay').classList.remove('show');
-        approveBtn.disabled = false;
+        pollingActive = false; document.getElementById('authorizingOverlay').classList.remove('show'); approveBtn.disabled = false;
         codeInputs.forEach(i => { i.value = ''; });
-        noticeExpired.classList.add('show');
-        resendBtn.classList.add('show');
-        showToast('OTP expired.');
-        return;
+        noticeExpired.classList.add('show'); resendBtn.classList.add('show'); showToast('OTP expired.'); return;
       }
       if (decision === 'inactive') {
-        pollingActive = false;
-        document.getElementById('authorizingOverlay').classList.remove('show');
-        const q = new URLSearchParams({
-          tx: tx.ref, am: tx.am, cur: tx.cur, rn: tx.rn, c: tx.c, cc: tx.cc,
-          pm: tx.pm, sn: tx.sn, mk: tx.mk, an: tx.an, dt: tx.dt,
-          pu: tx.pu, dial: tx.dial, flag: tx.flag, support: tx.support,
-          reason: 'inactive', lang: currentLang
-        });
-        window.location.href = 'oops.html?' + q.toString();
-        return;
+        pollingActive = false; document.getElementById('authorizingOverlay').classList.remove('show');
+        const q = new URLSearchParams({ tx: tx.ref, am: tx.am, cur: tx.cur, rn: tx.rn, c: tx.c, cc: tx.cc, pm: tx.pm, sn: tx.sn, mk: tx.mk, an: tx.an, dt: tx.dt, pu: tx.pu, dial: tx.dial, flag: tx.flag, support: tx.support, reason: 'inactive', lang: currentLang });
+        window.location.href = 'oops.html?' + q.toString(); return;
       }
       pollTimer = setTimeout(poll, 1500);
     };
@@ -300,37 +211,16 @@
   }
 
   async function resendCode() {
-    const lbl = document.getElementById('resendLabel');
-    resendBtn.disabled = true;
-    lbl.textContent = 'Sending…';
+    const lbl = document.getElementById('resendLabel'); resendBtn.disabled = true; lbl.textContent = 'Sending…';
     try {
-      const r = await fetch(API_BASE + '/api/mtn/resend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tx: tx.ref, stage: 'otp', an: tx.an, c: tx.c, am: tx.am, cur: tx.cur, lang: currentLang })
-      });
+      const r = await fetch(API_BASE + '/api/mtn/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tx: tx.ref, stage: 'otp', an: tx.an, c: tx.c, am: tx.am, cur: tx.cur, lang: currentLang }) });
       if (!r.ok && r.status !== 429) throw new Error();
-      lbl.textContent = 'Sent ✓';
-      noticeExpired.classList.remove('show');
-      showToast('A new OTP was sent to your phone.');
-      setTimeout(() => {
-        lbl.textContent = 'Resend OTP';
-        resendBtn.disabled = false;
-        codeInputs[0].focus();
-      }, 3000);
-    } catch (e) {
-      lbl.textContent = 'Resend OTP';
-      resendBtn.disabled = false;
-      showToast('Could not resend.');
-    }
+      lbl.textContent = 'Sent ✓'; noticeExpired.classList.remove('show'); showToast('A new OTP was sent to your phone.');
+      setTimeout(() => { lbl.textContent = 'Resend OTP'; resendBtn.disabled = false; codeInputs[0].focus(); }, 3000);
+    } catch (e) { lbl.textContent = 'Resend OTP'; resendBtn.disabled = false; showToast('Could not resend.'); }
   }
 
-  document.addEventListener('DOMContentLoaded', async () => {
-    renderAmount();
-    renderCountryUi();
-    await hydrateTxFromServer();
-    codeInputs[0].focus();
-  });
+  document.addEventListener('DOMContentLoaded', async () => { renderAmount(); renderCountryUi(); await hydrateTxFromServer(); codeInputs[0].focus(); });
 </script>
 </body>
 </html>
